@@ -1,0 +1,22 @@
+@host = http://localhost:5000
+
+### Liveness
+GET {{host}}/health/live
+
+### Readiness (includes PostgreSQL)
+GET {{host}}/health/ready
+
+### Build version
+GET {{host}}/api/v1/meta/version
+
+### Create a tenant (pre-auth admin surface; locked down when the Day 5 auth module ships)
+POST {{host}}/api/v1/admin/tenants
+Content-Type: application/json
+
+{
+  "code": "demo-practice",
+  "name": "Demo Practice Group"
+}
+
+### List tenants
+GET {{host}}/api/v1/admin/tenants

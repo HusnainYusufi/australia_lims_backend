@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Domain layer has NO package or project dependencies. Enforced by architecture tests. -->
+
+</Project>

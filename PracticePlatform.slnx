@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PracticePlatform.Api/PracticePlatform.Api.csproj" />
+    <Project Path="src/PracticePlatform.Application/PracticePlatform.Application.csproj" />
+    <Project Path="src/PracticePlatform.Domain/PracticePlatform.Domain.csproj" />
+    <Project Path="src/PracticePlatform.Infrastructure/PracticePlatform.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PracticePlatform.Application.Tests/PracticePlatform.Application.Tests.csproj" />
+    <Project Path="tests/PracticePlatform.ArchitectureTests/PracticePlatform.ArchitectureTests.csproj" />
+    <Project Path="tests/PracticePlatform.Domain.Tests/PracticePlatform.Domain.Tests.csproj" />
+  </Folder>
+</Solution>

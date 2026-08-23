@@ -1,0 +1,23 @@
+# Local development infrastructure only. Synthetic credentials, synthetic data
+# (NFR-SEC-11) — production runs on managed AWS RDS PostgreSQL in
+# ap-southeast-2 with encryption at rest and credentials from Secrets Manager.
+services:
+  postgres:
+    image: postgres:17
+    container_name: pms-postgres
+    environment:
+      POSTGRES_DB: pms_dev
+      POSTGRES_USER: pms_dev
+      POSTGRES_PASSWORD: pms_dev_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - pms-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pms_dev -d pms_dev"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pms-postgres-data:

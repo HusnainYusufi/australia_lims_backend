@@ -1,0 +1,4 @@
+# Test-project overrides. Underscore method naming (Method_Scenario_Expectation)
+# is the standard xUnit convention.
+[*.cs]
+dotnet_diagnostic.CA1707.severity = none

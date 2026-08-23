@@ -1,0 +1,15 @@
+using FluentValidation;
+using Microsoft.Extensions.DependencyInjection;
+using PracticePlatform.Application.Tenancy;
+
+namespace PracticePlatform.Application;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddApplication(this IServiceCollection services)
+    {
+        services.AddScoped<TenantService>();
+        services.AddScoped<IValidator<CreateTenantRequest>, CreateTenantRequestValidator>();
+        return services;
+    }
+}
