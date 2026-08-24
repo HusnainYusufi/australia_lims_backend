@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.IdentityModel.JsonWebTokens;
 using PracticePlatform.Api.Middleware;
 using PracticePlatform.Application.Abstractions;
 
@@ -11,8 +12,8 @@ public sealed class HttpRequestContext(IHttpContextAccessor accessor) : IRequest
     {
         get
         {
-            var value = accessor.HttpContext?.User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                ?? accessor.HttpContext?.User.FindFirst("sub")?.Value;
+            var value = accessor.HttpContext?.User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value
+                ?? accessor.HttpContext?.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             return Guid.TryParse(value, out var id) ? id : null;
         }
     }
@@ -22,4 +23,7 @@ public sealed class HttpRequestContext(IHttpContextAccessor accessor) : IRequest
 
     public string? IpAddress
         => accessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+
+    public string? UserAgent
+        => accessor.HttpContext?.Request.Headers.UserAgent.ToString() is { Length: > 0 } agent ? agent : null;
 }

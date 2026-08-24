@@ -37,5 +37,7 @@ internal sealed class DesignTimePlatformDbContextFactory : IDesignTimeDbContextF
         public string? CorrelationId => null;
 
         public string? IpAddress => null;
+
+        public string? UserAgent => null;
     }
 }

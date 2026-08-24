@@ -17,5 +17,17 @@ public static class AuditActions
 
     public const string Login = "Login";
     public const string LoginFailed = "LoginFailed";
+    public const string Logout = "Logout";
+
+    /// <summary>An account was locked after repeated failed attempts (FR-IAM-01).</summary>
+    public const string Lockout = "Lockout";
+
+    /// <summary>A session ended by idle or absolute timeout (FR-IAM-07).</summary>
+    public const string SessionExpired = "SessionExpired";
+
+    /// <summary>A security-relevant anomaly, e.g. refresh-token reuse (DD-001 §5).</summary>
+    public const string SecurityAlert = "SecurityAlert";
+
+    public const string PasswordChanged = "PasswordChanged";
     public const string PermissionChange = "PermissionChange";
 }

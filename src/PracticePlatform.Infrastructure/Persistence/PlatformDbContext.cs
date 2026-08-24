@@ -32,8 +32,14 @@ public sealed class PlatformDbContext(
     IClock clock) : DbContext(options), IUnitOfWork
 {
     /// <summary>Credential/secret properties that must never appear in audit payloads (NFR-SEC-02).</summary>
-    private static readonly HashSet<string> RedactedProperties =
-        new(StringComparer.OrdinalIgnoreCase) { nameof(User.PasswordHash), nameof(User.MfaSecret) };
+    private static readonly HashSet<string> RedactedProperties = new(StringComparer.OrdinalIgnoreCase)
+    {
+        nameof(User.PasswordHash),
+        nameof(User.MfaSecret),
+        nameof(User.SecurityStamp),
+        nameof(Session.RefreshTokenHash),
+        nameof(Session.PriorRefreshTokenHash),
+    };
 
     public DbSet<Tenant> Tenants => Set<Tenant>();
 
@@ -52,6 +58,10 @@ public sealed class PlatformDbContext(
     public DbSet<User> Users => Set<User>();
 
     public DbSet<UserLocationRole> UserLocationRoles => Set<UserLocationRole>();
+
+    public DbSet<PlatformOperator> PlatformOperators => Set<PlatformOperator>();
+
+    public DbSet<Session> Sessions => Set<Session>();
 
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
@@ -73,7 +83,15 @@ public sealed class PlatformDbContext(
         EnforceTenantBoundary();
         ConvertDeletesToSoftDeletes(nowUtc);
         ApplyAuditStamps(nowUtc);
-        var auditEvents = BuildAuditEvents(nowUtc);
+
+        // Explicit events added through IAuditWriter arrive un-hashed and must
+        // join the same per-tenant chain as the generated entity audit.
+        var manualAuditEvents = ChangeTracker.Entries<AuditEvent>()
+            .Where(e => e.State == EntityState.Added && string.IsNullOrEmpty(e.Entity.Hash))
+            .Select(e => e.Entity)
+            .ToList();
+        var generatedAuditEvents = BuildAuditEvents(nowUtc);
+        var auditEvents = generatedAuditEvents.Concat(manualAuditEvents).ToList();
 
         if (auditEvents.Count == 0)
         {
@@ -92,7 +110,7 @@ public sealed class PlatformDbContext(
                 await ChainAuditEventsAsync(tenantGroup.Key, tenantGroup, cancellationToken);
             }
 
-            AuditEvents.AddRange(auditEvents);
+            AuditEvents.AddRange(generatedAuditEvents);
             var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
 
             if (transaction is not null)
@@ -188,7 +206,10 @@ public sealed class PlatformDbContext(
 
         foreach (var entry in ChangeTracker.Entries())
         {
-            if (entry.Entity is AuditEvent)
+            // Sessions are excluded from automatic entity audit: the security
+            // trail is the explicit Login/Logout/SessionExpired/SecurityAlert
+            // events, without per-minute activity-touch noise (DD-001).
+            if (entry.Entity is AuditEvent or Session)
             {
                 continue;
             }

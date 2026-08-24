@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.IdentityModel.Tokens;
 using PracticePlatform.Api;
 using PracticePlatform.Api.Endpoints;
@@ -10,7 +11,10 @@ using PracticePlatform.Api.Middleware;
 using PracticePlatform.Api.Services;
 using PracticePlatform.Application;
 using PracticePlatform.Application.Abstractions;
+using PracticePlatform.Application.Auth;
+using PracticePlatform.Domain.Identity;
 using PracticePlatform.Infrastructure;
+using PracticePlatform.Infrastructure.Auth;
 using Serilog;
 
 Log.Logger = new LoggerConfiguration()
@@ -34,48 +38,45 @@ try
     builder.Services.AddHttpContextAccessor();
 
     builder.Services.AddApplication();
-    builder.Services.AddInfrastructure(builder.Configuration);
+    builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsDevelopment());
     builder.Services.AddScoped<IRequestContext, HttpRequestContext>();
 
-    // Authentication (FR-IAM-01). The token issuer arrives with the Day 5 auth
-    // module; the validation pipeline is configured now so every endpoint is
-    // secure by default from the first deployment. Signing keys come from a
-    // managed secret store in every non-development environment (NFR-SEC-02).
-    var signingKey = builder.Configuration["Jwt:SigningKey"];
-    if (string.IsNullOrWhiteSpace(signingKey))
-    {
-        if (!builder.Environment.IsDevelopment())
-        {
-            throw new InvalidOperationException(
-                "Jwt:SigningKey is not configured. Provide it from a managed secret store — never from source or config files.");
-        }
-
-        // Development only: ephemeral key, regenerated on every start.
-        signingKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
-    }
-
+    // Token validation shares its key/issuer/audience with token issuance via
+    // JwtSigningKeyProvider (registered by AddInfrastructure), so the two can
+    // never drift. MapInboundClaims=false keeps our claim names as issued.
     builder.Services
         .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-        .AddJwtBearer(options =>
+        .AddJwtBearer();
+    builder.Services
+        .AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+        .Configure<JwtSigningKeyProvider>((options, keyProvider) =>
         {
+            options.MapInboundClaims = false;
             options.TokenValidationParameters = new TokenValidationParameters
             {
                 ValidateIssuer = true,
-                ValidIssuer = builder.Configuration["Jwt:Issuer"] ?? "practice-platform",
+                ValidIssuer = keyProvider.Issuer,
                 ValidateAudience = true,
-                ValidAudience = builder.Configuration["Jwt:Audience"] ?? "practice-platform",
+                ValidAudience = keyProvider.Audience,
                 ValidateLifetime = true,
                 ClockSkew = TimeSpan.FromSeconds(30),
                 ValidateIssuerSigningKey = true,
-                IssuerSigningKey = new SymmetricSecurityKey(Convert.FromBase64String(signingKey)),
+                IssuerSigningKey = keyProvider.Key,
+                ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
             };
         });
 
     // Deny by default: every endpoint requires an authenticated user unless it
-    // explicitly opts out (health, version, and the temporary pre-auth admin surface).
+    // explicitly opts out (health, version, login/refresh).
     builder.Services.AddAuthorization(options =>
-        options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+    {
+        options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
+        options.AddPolicy(AuthorizationPolicies.PlatformOperator, policy =>
+            policy.RequireClaim(AuthClaims.Scope, AuthScopes.Platform));
+    });
 
+    var globalRatePerMinute = builder.Configuration.GetValue("RateLimiting:GlobalPerMinute", 300);
+    var authRatePerMinute = builder.Configuration.GetValue("RateLimiting:AuthPerMinute", 10);
     builder.Services.AddRateLimiter(options =>
     {
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -85,7 +86,18 @@ try
                 _ => new FixedWindowRateLimiterOptions
                 {
                     Window = TimeSpan.FromMinutes(1),
-                    PermitLimit = 300,
+                    PermitLimit = globalRatePerMinute,
+                    QueueLimit = 0,
+                }));
+
+        // Tighter window for credential-bearing endpoints (DD-001 §5).
+        options.AddPolicy("auth", context =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    Window = TimeSpan.FromMinutes(1),
+                    PermitLimit = authRatePerMinute,
                     QueueLimit = 0,
                 }));
     });
@@ -94,6 +106,13 @@ try
     builder.Services.AddHealthChecks().AddNpgSql(connectionString, name: "postgres");
 
     var app = builder.Build();
+
+    // One-time bootstrap: `dotnet run -- create-operator ops@example.com`
+    // creates the first platform operator with a generated must-change password.
+    if (args is ["create-operator", var operatorEmail])
+    {
+        return await CreatePlatformOperatorAsync(app.Services, operatorEmail);
+    }
 
     app.UseExceptionHandler();
     app.UseSerilogRequestLogging();
@@ -108,6 +127,7 @@ try
 
     app.UseRateLimiter();
     app.UseAuthentication();
+    app.UseMiddleware<SessionValidationMiddleware>();
     app.UseMiddleware<TenantResolutionMiddleware>();
     app.UseAuthorization();
 
@@ -123,9 +143,11 @@ try
     app.MapHealthChecks("/health/ready").AllowAnonymous();
 
     app.MapMetaEndpoints();
+    app.MapAuthEndpoints();
     app.MapTenantEndpoints();
 
-    app.Run();
+    await app.RunAsync();
+    return 0;
 }
 catch (Exception ex)
 {
@@ -134,7 +156,42 @@ catch (Exception ex)
 }
 finally
 {
-    Log.CloseAndFlush();
+    await Log.CloseAndFlushAsync();
+}
+
+static async Task<int> CreatePlatformOperatorAsync(IServiceProvider services, string email)
+{
+    await using var scope = services.CreateAsyncScope();
+    var operators = scope.ServiceProvider.GetRequiredService<UserManager<PlatformOperator>>();
+
+    if (await operators.FindByNameAsync(email) is not null)
+    {
+        Log.Warning("A platform operator with that email already exists");
+        return 1;
+    }
+
+    // Generated initial credential, printed exactly once; the account must
+    // change it at first login before any other API surface is reachable.
+    var initialPassword = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24));
+    var op = new PlatformOperator
+    {
+        Email = email,
+        GivenName = "Platform",
+        FamilyName = "Operator",
+        MustChangePassword = true,
+    };
+
+    var result = await operators.CreateAsync(op, initialPassword);
+    if (!result.Succeeded)
+    {
+        Log.Error("Failed to create operator: {Errors}", string.Join("; ", result.Errors.Select(e => e.Description)));
+        return 1;
+    }
+
+    Console.WriteLine($"Platform operator created: {email}");
+    Console.WriteLine($"One-time initial password: {initialPassword}");
+    Console.WriteLine("This password must be changed at first login and is not shown again.");
+    return 0;
 }
 
 /// <summary>Exposed for integration and architecture tests.</summary>

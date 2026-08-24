@@ -9,5 +9,6 @@
     <Project Path="tests/PracticePlatform.Application.Tests/PracticePlatform.Application.Tests.csproj" />
     <Project Path="tests/PracticePlatform.ArchitectureTests/PracticePlatform.ArchitectureTests.csproj" />
     <Project Path="tests/PracticePlatform.Domain.Tests/PracticePlatform.Domain.Tests.csproj" />
+    <Project Path="tests/PracticePlatform.IntegrationTests/PracticePlatform.IntegrationTests.csproj" />
   </Folder>
 </Solution>

@@ -46,6 +46,29 @@ public class AuditHasherTests
     }
 
     [Fact]
+    public void ComputeHash_IsStableAcrossDatabasePrecisionLoss()
+    {
+        // PostgreSQL truncates timestamps to microseconds; sub-microsecond
+        // ticks must not change the hash or chain verification would fail
+        // after a round trip.
+        var written = SampleEvent();
+        var precise = new AuditEvent
+        {
+            TenantId = written.TenantId,
+            UserId = written.UserId,
+            Action = written.Action,
+            EntityType = written.EntityType,
+            EntityId = written.EntityId,
+            PayloadJson = written.PayloadJson,
+            OccurredAtUtc = written.OccurredAtUtc.AddTicks(7),
+            SourceIp = written.SourceIp,
+            CorrelationId = written.CorrelationId,
+        };
+
+        Assert.Equal(AuditHasher.ComputeHash(written), AuditHasher.ComputeHash(precise));
+    }
+
+    [Fact]
     public void ComputeHash_ProducesLowercaseSha256Hex()
     {
         var hash = AuditHasher.ComputeHash(SampleEvent());

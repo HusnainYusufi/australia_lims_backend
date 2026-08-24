@@ -87,7 +87,12 @@ audit controls, integrity, transmission security). Mapping:
 
 ## Status
 
-Baseline Week-1 foundation: solution architecture, multi-tenancy, audit
-framework, tenancy provisioning slice, initial schema, CI. Next per the 20-day
-plan: authentication + MFA (Day 5), RBAC (Day 7), audit viewer (Day 10),
-practice/provider configuration (Days 11–12), patient registration (Days 13–15).
+Delivered: solution architecture, multi-tenancy, hash-chained audit framework,
+tenancy provisioning slice, and the authentication module
+([DD-001](docs/design/DD-001-authentication-sessions.md)) — tenant-code login,
+lockout, server-side sessions with rotation/reuse-detection, forced logout,
+platform-operator provisioning (`dotnet run -- create-operator <email>`), and a
+Testcontainers integration-test harness covering the full auth matrix.
+Next per the 20-day plan: TOTP MFA (DD-002, Day 8), RBAC/permissions (Day 7),
+audit viewer (Day 10), practice/provider configuration (Days 11–12), patient
+registration (Days 13–15).
