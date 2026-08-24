@@ -8,9 +8,8 @@ public static class TenantEndpoints
     {
         var group = app.MapGroup("/api/v1/admin/tenants")
             .WithTags("Tenants")
-            // TODO(FR-IAM-01, Day 5): replace with a platform-administrator policy
-            // the moment local authentication ships. Tracked as a Week 1 exit item.
-            .AllowAnonymous();
+            // Tenant provisioning is a SaaS-operator function (DD-001 decision #3).
+            .RequireAuthorization(AuthorizationPolicies.PlatformOperator);
 
         group.MapPost("/", async (CreateTenantRequest request, TenantService service, CancellationToken cancellationToken) =>
         {

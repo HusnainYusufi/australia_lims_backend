@@ -15,13 +15,21 @@ public static class AuditHasher
     {
         ArgumentNullException.ThrowIfNull(auditEvent);
 
+        // PostgreSQL stores timestamps at microsecond precision while .NET
+        // DateTime carries 100ns ticks — the attested timestamp is truncated
+        // to microseconds so the hash recomputes identically after a round
+        // trip through the database.
+        var occurredAt = new DateTime(
+            auditEvent.OccurredAtUtc.Ticks - (auditEvent.OccurredAtUtc.Ticks % TimeSpan.TicksPerMicrosecond),
+            DateTimeKind.Utc);
+
         var canonical = string.Join('|',
             auditEvent.TenantId.ToString("N"),
             auditEvent.UserId?.ToString("N") ?? string.Empty,
             auditEvent.Action,
             auditEvent.EntityType,
             auditEvent.EntityId ?? string.Empty,
-            auditEvent.OccurredAtUtc.ToString("O", CultureInfo.InvariantCulture),
+            occurredAt.ToString("O", CultureInfo.InvariantCulture),
             auditEvent.PayloadJson ?? string.Empty,
             auditEvent.SourceIp ?? string.Empty,
             auditEvent.CorrelationId ?? string.Empty,

@@ -12,13 +12,16 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.ToTable("users");
         builder.ConfigureTenantScoped();
         builder.Property(u => u.Email).HasMaxLength(320);
+        builder.Property(u => u.NormalizedEmail).HasMaxLength(320);
         builder.Property(u => u.GivenName).HasMaxLength(100);
         builder.Property(u => u.FamilyName).HasMaxLength(100);
         builder.Property(u => u.Status).HasConversion<string>().HasMaxLength(32);
         builder.Property(u => u.PasswordHash).HasMaxLength(500);
         builder.Property(u => u.MfaSecret).HasMaxLength(500);
+        builder.Property(u => u.SecurityStamp).HasMaxLength(64);
 
         builder.HasIndex(u => new { u.TenantId, u.Email }).IsUnique();
+        builder.HasIndex(u => new { u.TenantId, u.NormalizedEmail }).IsUnique();
 
         builder.HasMany(u => u.LocationRoles)
             .WithOne()

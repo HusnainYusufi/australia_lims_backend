@@ -29,6 +29,12 @@ public sealed partial class GlobalExceptionHandler(
 
         switch (exception)
         {
+            // Uniform body for every authentication failure (anti-enumeration, DD-001 §5).
+            case AuthenticationFailedException:
+                status = StatusCodes.Status401Unauthorized;
+                title = AuthenticationFailedException.UniformTitle;
+                break;
+
             case ValidationException validationException:
                 status = StatusCodes.Status400BadRequest;
                 title = "Validation failed.";
